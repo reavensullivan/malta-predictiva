@@ -1,14 +1,19 @@
-# Información industrial
+# Información industrial y artefactos
 *.xlsx
 *.xls
 *.csv
-
-# Modelos y configuraciones derivadas de datos industriales
 *.joblib
-modelos/*.json
+modelos/
+mlruns/
+mlartifacts/
+*.db
+*.db-*
+*.ipynb
+*.log
 
 # Entorno local
 __pycache__/
+.pytest_cache/
 .ipynb_checkpoints/
 .venv/
 venv/
