@@ -7,6 +7,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api.py .
+COPY monitoreo_api.py .
+COPY auditoria_api.py .
 COPY modelos/ ./modelos/
 COPY web/ ./web/
 

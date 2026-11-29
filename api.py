@@ -1,5 +1,3 @@
-import json
-from pathlib import Path
 from fastapi import HTTPException
 
 from pathlib import Path
@@ -19,6 +17,14 @@ with open(CARPETA_MODELOS / "configuracion.json", encoding="utf-8") as f:
 with open(CARPETA_MODELOS / "referencia_base.json", encoding="utf-8") as f:
     referencia = json.load(f)
 
+
+# Cargar limites operativos una sola vez
+with open(
+    CARPETA_MODELOS / "limites_operativos.json",
+    encoding="utf-8"
+) as archivo:
+    LIMITES_OPERATIVOS = json.load(archivo)
+
 # Cargar únicamente los modelos seleccionados
 modelos = {}
 
@@ -35,7 +41,7 @@ for indicador, tipo in configuracion["modelos_seleccionados"].items():
 app = FastAPI(
     title="Malta Predictiva",
     description="API para estimar indicadores de calidad de la malta",
-    version="1.0.0"
+    version="1.2.0"
 )
 
 # Datos que recibirá la API
@@ -59,12 +65,8 @@ def inicio():
 def predecir(datos: DatosSecado):
 
 
-    # Validar rangos históricos con tolerancia del 10 %
-    with open(
-        Path(__file__).parent / "modelos" / "limites_operativos.json",
-        encoding="utf-8"
-    ) as archivo:
-        limites = json.load(archivo)
+    # Validar rangos operativos previamente cargados
+    limites = LIMITES_OPERATIVOS
 
     for variable, rango in limites.items():
         valor = getattr(datos, variable)
@@ -80,7 +82,7 @@ def predecir(datos: DatosSecado):
                 )
             )
 
-    entrada = pd.DataFrame([datos.model_dump()])
+    entrada = None
 
     predicciones = {}
 
@@ -97,6 +99,9 @@ def predecir(datos: DatosSecado):
             valor = medianas[indicador]
 
         else:
+            if entrada is None:
+                entrada = pd.DataFrame([datos.model_dump()])
+
             valor = modelos[indicador].predict(entrada)[0]
 
         predicciones[indicador] = round(float(valor), 4)
@@ -115,3 +120,15 @@ def mostrar_interfaz():
     return FileResponse(
         BASE_DIR / "web" / "index.html"
     )
+
+
+# Integracion de monitoreo con Prometheus
+from monitoreo_api import configurar_monitoreo
+
+configurar_monitoreo(app)
+
+
+# Integracion de auditoria y trazabilidad
+from auditoria_api import configurar_auditoria
+
+configurar_auditoria(app)
