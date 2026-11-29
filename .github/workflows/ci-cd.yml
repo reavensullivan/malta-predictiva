@@ -50,9 +50,24 @@ jobs:
 
       - name: Despliegue continuo simulado
         run: |
-          docker run -d             --name malta-predictiva-ci             -p 8000:8000             malta-predictiva:ci-${GITHUB_SHA::7}
+          docker run -d \
+            --name malta-predictiva-ci \
+            -p 8000:8000 \
+            malta-predictiva:ci-${GITHUB_SHA::7}
 
-          curl --fail --retry 15 --retry-delay 2             --retry-connrefused             http://localhost:8000/
+          echo "Esperando el inicio de FastAPI..."
+          sleep 10
+
+          curl --fail --retry 20 --retry-delay 3 \
+            --retry-all-errors --max-time 5 \
+            http://localhost:8000/ || {
+              echo "Error durante la inicializacion de FastAPI"
+              docker ps -a
+              docker logs malta-predictiva-ci
+              exit 1
+            }
+
+          echo "FastAPI disponible correctamente."
 
       - name: Validar prediccion del contenedor
         run: |
@@ -78,7 +93,7 @@ jobs:
               method="POST"
           )
 
-          with urllib.request.urlopen(solicitud) as respuesta:
+          with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
               resultado = json.load(respuesta)
               assert respuesta.status == 200
               assert len(resultado["predicciones"]) == 10
