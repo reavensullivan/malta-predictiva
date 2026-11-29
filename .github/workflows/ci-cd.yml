@@ -1,0 +1,110 @@
+name: Malta Predictiva - CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-ci.txt
+
+      - name: Validar sintaxis del codigo
+        run: |
+          python -m compileall api.py scripts tests
+
+      - name: Generar datos y entrenar modelos sinteticos
+        run: python scripts/generar_sinteticos.py
+
+      - name: Ejecutar pruebas automatizadas
+        run: |
+          python -m pytest tests -v --junitxml=resultados_pytest.xml
+
+      - name: Registrar metricas y version en MLflow
+        run: python scripts/registrar_mlflow.py
+
+      - name: Construir imagen Docker
+        run: |
+          docker build -t malta-predictiva:ci-${GITHUB_SHA::7} .
+
+      - name: Despliegue continuo simulado
+        run: |
+          docker run -d             --name malta-predictiva-ci             -p 8000:8000             malta-predictiva:ci-${GITHUB_SHA::7}
+
+          curl --fail --retry 15 --retry-delay 2             --retry-connrefused             http://localhost:8000/
+
+      - name: Validar prediccion del contenedor
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          import urllib.request
+
+          datos = {
+              "variedad": "Sintetica_A",
+              "batch_size": 300,
+              "tiempo_calentamiento": 7,
+              "tiempo_curado": 5,
+              "temp_inicio": 40,
+              "temp_curado": 82,
+              "temp_pre_quiebre": 62
+          }
+
+          solicitud = urllib.request.Request(
+              "http://localhost:8000/predecir",
+              data=json.dumps(datos).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+
+          with urllib.request.urlopen(solicitud) as respuesta:
+              resultado = json.load(respuesta)
+              assert respuesta.status == 200
+              assert len(resultado["predicciones"]) == 10
+              assert all(
+                  math.isfinite(v)
+                  for v in resultado["predicciones"].values()
+              )
+
+          print(json.dumps(resultado, indent=4))
+          print("Despliegue simulado validado correctamente.")
+          PY
+
+      - name: Guardar evidencias del pipeline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidencias-ci-${{ github.run_number }}
+          path: |
+            resultados_pytest.xml
+            modelos/
+            mlflow.db
+            mlruns/
+          retention-days: 30
+
+      - name: Finalizar contenedor
+        if: always()
+        run: |
+          docker logs malta-predictiva-ci || true
+          docker rm -f malta-predictiva-ci || true
